@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <link rel="icon" href="data:," />
+    <title>2UP · Moderasi</title>
+    <link rel="stylesheet" href="/admin/admin.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div>
+        <h1>2UP · Moderasi</h1>
+        <p id="conn" class="muted">Menyambung ke server…</p>
+      </div>
+      <button id="reload" type="button" class="btn">Muat ulang data</button>
+    </header>
+
+    <main>
+      <section aria-labelledby="h-sum">
+        <h2 id="h-sum">Kondisi situs sekarang</h2>
+        <div id="summary" class="cards"></div>
+      </section>
+
+      <nav class="tabs" aria-label="Bagian">
+        <button type="button" data-tab="open" class="on">Laporan menunggu <b id="n-open"></b></button>
+        <button type="button" data-tab="done">Laporan selesai</button>
+        <button type="button" data-tab="devices">Device dibatasi <b id="n-dev"></b></button>
+        <button type="button" data-tab="contact">Pesan kontak <b id="n-contact"></b></button>
+      </nav>
+
+      <p id="hint" class="hint"></p>
+      <div id="list" class="list"></div>
+    </main>
+
+    <script src="/admin/admin.js"></script>
+  </body>
+</html>
