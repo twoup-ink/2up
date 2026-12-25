@@ -6,7 +6,14 @@ Anonymous one-to-one text chat with 18 games for two, meet-again passes, local P
 reports with case numbers, and a community page for the token (on-chain launch check,
 holder sign-in that tells the chat app only "holder: yes", polls, treasury notes).
 
-## Run
+## Run your own
+
+    npx 2up-chat
+
+That starts the engine and the web app on http://127.0.0.1:3791 (needs Node 24 or newer).
+The package is built from this repo by `tools/build-npm.sh`.
+
+## Run from source
 
     npm install
     npm run dev        # engine on :3791
@@ -41,3 +48,7 @@ The engine listens on 127.0.0.1 and believes forwarded headers only from a proxy
 machine. The proxy must overwrite `X-Real-IP` (nginx: `proxy_set_header X-Real-IP $remote_addr;`),
 pass `Host`, and forward WebSocket upgrades for `/ws/`. Country comes from `CF-IPCountry`, or an
 `X-Country` header the proxy sets itself.
+
+## License
+
+MIT
