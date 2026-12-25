@@ -651,7 +651,7 @@ export const INFO_PAGES = {
               <div className="chips">
                 <span className="chip static">Your messages</span>
               </div>
-              <p className="muted small">They pass through to your partner and are gone. Nobody at 2UP can read them.</p>
+              <p className="muted small">They are end-to-end encrypted: locked in your browser, opened only in your partner's. The server passes them along unread and keeps nothing.</p>
             </div>
           </div>
         </Section>
@@ -669,7 +669,7 @@ export const INFO_PAGES = {
       <>
         <ul>
           <li>You must be 18 or older.</li>
-          <li>Talk about anything you both want. The chat is yours, and nobody at 2UP reads it.</li>
+          <li>Talk about anything you both want. The chat is yours: it is end-to-end encrypted, so nobody at 2UP can read it.</li>
           <li>No promotion. Ads, links and wallet addresses are blocked automatically.</li>
           <li>Nothing involving minors, ever.</li>
           <li>No threats or harassment. If someone won't stop, use Next, Block or Report.</li>
@@ -687,11 +687,11 @@ export const INFO_PAGES = {
           <ul>
             <li><b>Next</b> or <b>Leave</b> ends the chat at once. Esc twice moves on.</li>
             <li><b>Block</b> ends the chat and you're never matched with that person again.</li>
-            <li><b>Report</b> ends the chat, blocks the person and opens a case. You choose up to five of their messages to include; each one is sealed so it can't be faked.</li>
+            <li><b>Report</b> ends the chat, blocks the person and opens a case. You choose up to five of their messages to include. Only those are unlocked for the moderator, and each one is sealed so it can't be faked.</li>
           </ul>
         </Section>
         <Section h="Before anything is sent">
-          <p>Links, wallet addresses and spam are held back and never reach your partner. If you share a handle or number, you'll see a reminder that it can't be taken back.</p>
+          <p>Links, wallet addresses and spam are held back and never reach your partner. The check runs in your browser, before a message is locked, and again in your partner's. If you share a handle or number, you'll see a reminder that it can't be taken back.</p>
         </Section>
         <Section h="After a report">
           <p>Your case number opens a page that shows the review status. If a decision affects you, you can appeal once from that page.</p>
@@ -705,7 +705,7 @@ export const INFO_PAGES = {
     body: (
       <>
         <ul>
-          <li><b>Messages</b> pass through the server to your partner and aren't stored or logged, so nobody at 2UP can read your chat. A report keeps only the messages you choose to attach.</li>
+          <li><b>Messages</b> are end-to-end encrypted. Your browser locks each one with a key only you and your partner hold; the server passes it along without being able to read it, and stores nothing. A report unlocks and keeps only the messages you choose to attach. The safety code shown in the chat is the same on both screens when nobody sits in between.</li>
           <li><b>Session</b>: a cookie and a random browser key keep you signed in for up to a day and let blocks and limits work. They aren't linked to your name, email or phone.</li>
           <li><b>Country</b> is shown to your partner only if you say yes.</li>
           <li><b>Meet again</b> uses a secret made in your browser; the server sees only a scrambled version of it.</li>

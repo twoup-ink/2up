@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import { createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 
 import { config } from "./config.ts"
 
@@ -83,4 +83,19 @@ export function caseNumber(): string {
 
 export function now(): number {
   return Date.now()
+}
+
+/** Opens one locked chat message with the key its reader handed over in a report. A box is salt(16) | ciphertext | tag(16);
+    the key is that one message's AES-256 key and nonce (44 bytes), which opens nothing else. Null when it does not fit. */
+export function openBox(box: string, key: string): string | null {
+  try {
+    const b = Buffer.from(box, "base64")
+    const k = Buffer.from(key, "base64")
+    if (k.length !== 44 || b.length < 33) return null
+    const d = createDecipheriv("aes-256-gcm", k.subarray(0, 32), k.subarray(32))
+    d.setAuthTag(b.subarray(b.length - 16))
+    return Buffer.concat([d.update(b.subarray(16, b.length - 16)), d.final()]).toString("utf8")
+  } catch {
+    return null
+  }
 }

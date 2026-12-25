@@ -7,6 +7,8 @@ import { api, ApiError, browserKey, canTranslateHere, chatLang, type EndInfo, ty
 import { gameInfo, GamePicker, GameSheet, GROUPS, LANGUAGE_GAMES } from "./games.tsx"
 import { countryName, daily, errText, HELD, INTENTS, langName, PRACTICE_LANGS, REGIONS, regionName, REPORT_CATS, t, TOPIC_GROUPS, TOPICS } from "./text.ts"
 import { A, app, go, hasSession, Modal, toast, Turnstile, useStore } from "./ui.tsx"
+import { checkMessage, RepeatGuard } from "../../server/filter.ts"
+import { forgetKeys, lock, myKeys, type MyKeys, shared, type Shared, unlock } from "./e2e.ts"
 
 const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" })
 const graphemes = (s: string) => [...seg.segment(s)].length
@@ -258,7 +260,7 @@ function Gate({ onDone }: { onDone: () => void }) {
               <b>I'm 18 or older</b>
               <br />
               <span className="muted small">
-                Chat is for adults only. Your messages are never saved and nobody at 2UP can read them. Read the <A href="/rules">rules</A> and <A href="/privacy">privacy notice</A>.
+                Chat is for adults only. Your messages are end-to-end encrypted and never saved: nobody at 2UP can read them. Read the <A href="/rules">rules</A> and <A href="/privacy">privacy notice</A>.
               </span>
             </span>
           </label>
@@ -449,6 +451,7 @@ function RoomConn({ roomId, ticket, onEnded }: { roomId: string; ticket?: string
               setLink("up")
             } else if (e.type === "room.ended") {
               done.current = true
+              forgetKeys(roomId)
               s.close()
               onEnded({ reason: e.reason, closeReceipt: e.closeReceipt, qualified: e.qualified, eligible: e.eligible, kind: e.kind, roomId, welcome: last.current })
               return
@@ -512,6 +515,9 @@ interface Msg {
   seat: 0 | 1
   text: string
   mac?: string
+  /** The locked form that crossed the wire, and this one message's key: sent with a report only if the message is ticked. */
+  box?: string
+  mkey?: string
   at: number
   status: "sending" | "sent" | "held" | "failed"
   held?: string
@@ -538,7 +544,7 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
   const boot = useStore(app).boot!
   const me = w.seat
   const [items, setItems] = useState<Item[]>(() => {
-    const first: Item[] = [{ key: "start", sys: w.kind === "return" ? "You're back together. Say hi." : "You're connected. Say hi." }, { key: "private", sys: "Private chat: nothing you write is saved, and nobody at 2UP can read it." }]
+    const first: Item[] = [{ key: "start", sys: w.kind === "return" ? "You're back together. Say hi." : "You're connected. Say hi." }]
     if (w.passedPrompt) first.push({ key: "pp", sys: `Passed on by an earlier pair: ${t(w.passedPrompt)}`, tone: "meet" })
     return first
   })
@@ -563,6 +569,41 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
   const typingOn = useRef(false)
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const add = (x: Item) => setItems((l) => [...l, x])
+  // End-to-end encryption: this tab's key pair, the secret shared with the partner, and the code both can compare.
+  const mine = useRef<Promise<MyKeys> | null>(null)
+  const secret = useRef<Shared | null>(null)
+  const partnerKey = useRef<string | null>(null)
+  const waiting = useRef<(() => void)[]>([])
+  const inbox = useRef<Promise<void>>(Promise.resolve())
+  const repeats = useRef(new RepeatGuard())
+  const [code, setCode] = useState<string | null>(null)
+  async function secure(key: string | null | undefined) {
+    if (!key || key === partnerKey.current || !mine.current) return
+    const again = partnerKey.current !== null
+    partnerKey.current = key
+    const sh = await shared(await mine.current, key)
+    if (partnerKey.current !== key) return
+    secret.current = sh
+    setCode(sh.code)
+    add({ key: `e2e${key.slice(1, 12)}`, sys: `${again ? "Your partner reopened the chat, so it was locked again. " : ""}End-to-end encrypted: only the two of you can read this chat. Safety code ${sh.code}, the same on both screens.`, tone: "good" })
+    for (const f of waiting.current.splice(0)) f()
+  }
+  /** The shared secret, waiting a few seconds for the partner's key if it has not arrived yet. */
+  const whenSecure = () =>
+    secret.current
+      ? Promise.resolve(secret.current)
+      : new Promise<Shared | null>((res) => {
+          const f = () => res(secret.current)
+          waiting.current.push(f)
+          setTimeout(() => (waiting.current.includes(f) ? (waiting.current.splice(waiting.current.indexOf(f), 1), res(null)) : 0), 8000)
+        })
+  useEffect(() => {
+    mine.current = myKeys(w.roomId)
+    mine.current.then((k) => {
+      conn()?.request("key.set", { key: k.pub })
+      secure(w.partnerKey)
+    })
+  }, [])
   const note = (sys: string, tone?: Sys["tone"]) => add({ key: `s${Date.now()}${Math.random()}`, sys, tone })
 
   useEffect(
@@ -574,12 +615,26 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
             setGame(e.game)
             setSeries(e.series)
             setInvite(e.invite)
+            // A new connection: the server keeps only the public keys, so say ours again and pick up the partner's.
+            mine.current?.then((k) => conn()?.request("key.set", { key: k.pub }))
+            secure(e.partnerKey)
+            break
+          case "key.partner":
+            secure(e.key)
             break
           case "chat.message":
             setTyping(false)
-            // A mark in the tab title for a message that arrives while you're looking elsewhere.
-            if (document.hidden && prefs.get().sound) document.title = "• New message · 2UP"
-            add({ key: e.messageId, seq: e.seq, seat: e.seat, text: e.text, mac: e.mac, at: e.at, status: "sent" })
+            // Messages are opened one after another, so they show in the order they were sent.
+            inbox.current = inbox.current.then(async () => {
+              const sh = await whenSecure()
+              const open = sh && (await unlock(sh.secret, e.box))
+              if (!open) return note("A message from your partner couldn't be opened: it was sent while the chat was reconnecting.", "warn")
+              // The same rules the sender's browser applied, checked again here.
+              if (!checkMessage(open.text, boot.limits.maxGraphemes).ok) return note("A message was hidden: links and wallet addresses aren't allowed.", "warn")
+              // A mark in the tab title for a message that arrives while you're looking elsewhere.
+              if (document.hidden && prefs.get().sound) document.title = "• New message · 2UP"
+              add({ key: e.messageId, seq: e.seq, seat: e.seat, text: open.text, mac: e.mac, box: e.box, mkey: open.key, at: e.at, status: "sent" })
+            })
             break
           case "chat.typing":
             setTyping(Boolean(e.on))
@@ -678,19 +733,28 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
       setText("")
     }
     stopTyping()
+    const held = (reason: string) => setItems((l) => l.map((x) => (!isSys(x) && x.key === key ? { ...x, status: "held", held: reason } : x)))
+    // The rules run here, in this browser, before the message is locked: the server cannot read it to check.
+    const ok = checkMessage(body, boot.limits.maxGraphemes)
+    if (!ok.ok) return held(ok.reason ?? "too_long")
+    // The server measures a locked message in bytes: a message made of very long emoji can pass the character count and still be too big.
+    if (new TextEncoder().encode(ok.text).length > boot.limits.maxGraphemes * 8) return held("too_long")
+    if (!retry && !repeats.current.check(ok.text)) return held("spam")
     const s = conn()
-    const r = s ? await s.request<{ seq: number; mac: string; text: string; contactNotice: boolean }>("chat.send", { text: body }) : ({ ok: false, error: { code: "offline" } } as const)
+    const sh = s ? await whenSecure() : null
+    const locked = sh ? await lock(sh.secret, ok.text) : null
+    const r = s && locked ? await s.request<{ seq: number; mac: string }>("chat.send", { box: locked.box }) : ({ ok: false, error: { code: "offline" } } as const)
     setItems((l) =>
       l.map((x) => {
         if (isSys(x) || x.key !== key) return x
-        if (r.ok) return { ...x, status: "sent", seq: r.result.seq, mac: r.result.mac, text: r.result.text }
+        if (r.ok) return { ...x, status: "sent", seq: r.result.seq, mac: r.result.mac, text: ok.text, box: locked!.box, mkey: locked!.key }
         if (r.error.code === "CONTENT_HELD" || r.error.code === "TOO_LONG") return { ...x, status: "held", held: String(r.error.reason ?? "too_long") }
         return { ...x, status: "failed" }
       }),
     )
     if (r.ok) {
       setIdle(false)
-      if (r.result.contactNotice) note("Careful with handles and numbers: once shared, they can't be taken back.", "warn")
+      if (ok.contact) note("Careful with handles and numbers: once shared, they can't be taken back.", "warn")
     }
   }
 
@@ -919,7 +983,7 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
           {!langOk && <p className="muted small">Word games ({LANGUAGE_GAMES.length}) need you both to write the same language.</p>}
         </Modal>
       )}
-      {report && <ReportDrawer items={items.filter((x): x is Msg => !isSys(x) && Boolean(x.mac))} me={me} conn={conn} onClose={() => setReport(false)} />}
+      {report && <ReportDrawer items={items.filter((x): x is Msg => !isSys(x) && Boolean(x.mac && x.box && x.mkey))} me={me} conn={conn} onClose={() => setReport(false)} />}
     </section>
   )
 }
@@ -975,7 +1039,7 @@ function ReportDrawer({ items, me, conn, onClose }: { items: Msg[]; me: 0 | 1; c
   async function submit() {
     if (!cat) return
     setBusy(true)
-    const evidence = items.filter((x) => picked.includes(x.key)).map((x) => ({ seq: x.seq, seat: x.seat, text: x.text, mac: x.mac }))
+    const evidence = items.filter((x) => picked.includes(x.key)).map((x) => ({ seq: x.seq, seat: x.seat, box: x.box, mac: x.mac, key: x.mkey }))
     const r = await conn()?.request<{ caseReceipt: string }>("report.submit", { category: cat, evidence, note: note.trim() || undefined })
     if (r?.ok) sessionStorage.setItem("app.lastCase", r.result.caseReceipt)
     else {
@@ -985,7 +1049,7 @@ function ReportDrawer({ items, me, conn, onClose }: { items: Msg[]; me: 0 | 1; c
   }
   return (
     <Modal title="Report this chat" onClose={onClose} wide>
-      <p className="muted small">The chat ends and you won't be matched with this person again. Only the messages you tick are sent with the report.</p>
+      <p className="muted small">The chat ends and you won't be matched with this person again. Your chat is encrypted, so we can't see it: only the messages you tick are unlocked and sent with the report.</p>
       <h3>What happened?</h3>
       <div className="chips">
         {REPORT_CATS.map(([k, name]) => (

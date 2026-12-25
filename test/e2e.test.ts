@@ -9,6 +9,10 @@ import { after, before, test } from "node:test"
 
 import WebSocket from "ws"
 
+// The browser's own encryption and message rules, run here exactly as a browser runs them.
+import { checkMessage } from "../server/filter.ts"
+import { lock, myKeys, type MyKeys, shared, type Shared, unlock } from "../web/src/e2e.ts"
+
 /* End to end over the same wire contract the browser client speaks:
    cookie session, {v,type,requestId,payload} frames, replies by requestId, flat events. */
 
@@ -129,6 +133,30 @@ class Client {
   close() {
     this.ws?.close()
   }
+  keys!: MyKeys
+  sh!: Shared
+  /** Locks a message the way the browser does and sends only the locked box. */
+  async say(text: string) {
+    const l = await lock(this.sh.secret, text)
+    return { ...(await this.req("chat.send", { box: l.box })), box: l.box, key: l.key }
+  }
+  /** Opens a chat.message event with the shared secret. */
+  async read(e: any) {
+    return unlock(this.sh.secret, e.box)
+  }
+}
+
+/** Both sides announce a public key through the server and work out the same secret from it. */
+async function secure(A: Client, B: Client, roomId: string) {
+  A.keys = await myKeys(roomId + "a")
+  B.keys = await myKeys(roomId + "b")
+  assert.equal((await A.req("key.set", { key: A.keys.pub })).ok, true)
+  assert.equal((await B.req("key.set", { key: B.keys.pub })).ok, true)
+  assert.equal((await B.next("key.partner")).key, A.keys.pub)
+  assert.equal((await A.next("key.partner")).key, B.keys.pub)
+  A.sh = await shared(A.keys, B.keys.pub)
+  B.sh = await shared(B.keys, A.keys.pub)
+  assert.equal(A.sh.code, B.sh.code, "both screens show the same safety code")
 }
 
 const joinBody = (extra: Record<string, unknown> = {}) => ({ topics: ["gaming"], intent: "talk", speaks: "en", wants: "", keepArrival: false, ...extra })
@@ -155,7 +183,9 @@ async function matchPair(a: Person, b: Person, joinA: Record<string, unknown> = 
   const A = new Client(), B = new Client()
   await A.open(`/ws/room/${ma.roomId}`, ma.roomTicket)
   await B.open(`/ws/room/${mb.roomId}`, mb.roomTicket)
-  return { A, B, roomId: ma.roomId as string, wa: await A.next("room.welcome"), wb: await B.next("room.welcome") }
+  const wa = await A.next("room.welcome"), wb = await B.next("room.welcome")
+  await secure(A, B, ma.roomId)
+  return { A, B, roomId: ma.roomId as string, wa, wb }
 }
 
 const WORDS = ["river", "lantern", "orbit", "maple", "cobalt", "violin", "harbor", "pepper", "glacier", "meadow", "comet", "saffron"]
@@ -164,9 +194,9 @@ const line = () => Array.from({ length: 4 }, () => WORDS[Math.floor(Math.random(
 /** Ten messages, five each: enough to qualify, under the burst limit of six per seat in four seconds. */
 async function chatUntilQualified(A: Client, B: Client) {
   for (let i = 0; i < 5; i++) {
-    const x = await A.req("chat.send", { text: line() })
+    const x = await A.say(line())
     assert.equal(x.ok, true, JSON.stringify(x))
-    const y = await B.req("chat.send", { text: line() })
+    const y = await B.say(line())
     assert.equal(y.ok, true, JSON.stringify(y))
   }
   await A.next("room.qualified")
@@ -210,21 +240,31 @@ test("match, sealed chat, held messages, opener, qualify, meet again, return roo
   A.raw({ type: "ping" })
   await A.next("pong")
 
-  // held messages never reach the partner
+  // the rules run in the browser, before a message is locked and again after it is opened
   for (const [text, reason] of [
     ["go to example.com", "link"],
     ["send me 0x52908400098527886E0F7030069857D2E4169EE7", "wallet"],
     ["hi‮there", "control"],
     ["x".repeat(1001), "too_long"],
   ]) {
-    const r = await A.req("chat.send", { text })
+    const r = checkMessage(text)
     assert.equal(r.ok, false)
-    assert.equal(r.error.reason, reason, text)
+    assert.equal(r.reason, reason, text)
   }
-  const ig = await A.req("chat.send", { text: "my insta is @someone" })
-  assert.equal(ig.result.contactNotice, true)
+  // the server takes locked boxes only: plain words are refused, and so is a box too big to be one message
+  assert.equal((await A.req("chat.send", { text: "plain words" })).error.code, "BAD_REQUEST")
+  assert.equal((await A.req("chat.send", { box: "plain words, not base64 at all, long enough to pass the size check" })).error.code, "BAD_REQUEST")
+  assert.equal((await A.req("chat.send", { box: "A".repeat(12_000) })).error.reason, "too_long")
+  assert.equal(checkMessage("my insta is @someone").contact, true)
+  const ig = await A.say("my insta is @someone")
+  assert.equal(ig.ok, true, JSON.stringify(ig))
   const got = await B.next("chat.message")
-  assert.equal(got.text, "my insta is @someone")
+  // what crossed the server is the locked box and nothing readable
+  assert.equal(got.text, undefined)
+  assert.equal(got.box, ig.box)
+  assert.equal(JSON.stringify(got).includes("insta"), false)
+  assert.equal(Buffer.from(got.box, "base64").toString("latin1").includes("insta"), false)
+  assert.equal((await B.read(got))?.text, "my insta is @someone")
   assert.equal(got.mac, ig.result.mac)
   assert.equal(A.events.some((e) => e.type === "chat.message"), false, "sender gets no echo")
 
@@ -283,6 +323,8 @@ test("match, sealed chat, held messages, opener, qualify, meet again, return roo
   await RB.open(`/ws/room/${acc.roomId}`, await b.ticket({ purpose: "room", roomId: acc.roomId }))
   assert.equal((await RA.next("room.welcome")).kind, "return")
   await RB.next("room.welcome")
+  // A return chat is a new room: new keys, a new secret.
+  await secure(RA, RB, acc.roomId)
   await chatUntilQualified(RA, RB)
   await RB.req("room.leave", {})
   const ra = await RA.next("room.ended"), rb = await RB.next("room.ended")
@@ -366,14 +408,28 @@ test("games: invite, decline, accept, versioned moves, stale moves, win and seri
 test("report: only sealed messages count, the pair is blocked, the case can be followed and appealed", async () => {
   const a = await new Person("erin").enter(), b = await new Person("frank").enter()
   const { A, B } = await matchPair(a, b)
-  await B.req("chat.send", { text: "you are awful" })
-  const m = await A.next("chat.message")
-  const forged = { seq: m.seq, seat: m.seat, text: "something they never said", mac: m.mac }
-  const evidence = [m, forged].map(({ seq, seat, text, mac }) => ({ seq, seat, text, mac }))
+  await B.say("you are awful")
+  await B.say("and so is your taste")
+  const m = await A.next("chat.message"), unpicked = await A.next("chat.message")
+  const opened = await A.read(m)
+  assert.equal(opened?.text, "you are awful")
+  // One real message with its own key, the same box with a made-up key, and a second message with the first one's key:
+  // only the first can be opened. A message's key opens that message alone.
+  const evidence = [
+    { seq: m.seq, seat: m.seat, box: m.box, mac: m.mac, key: opened!.key },
+    { seq: m.seq, seat: m.seat, box: m.box, mac: m.mac, key: randomBytes(44).toString("base64") },
+    { seq: unpicked.seq, seat: unpicked.seat, box: unpicked.box, mac: unpicked.mac, key: opened!.key },
+  ]
   const r = await A.req("report.submit", { category: "abuse", note: "rude", evidence })
   assert.equal(r.ok, true, JSON.stringify(r))
   const caseReceipt = r.result.caseReceipt as string
   assert.match(caseReceipt, /^[A-Za-z0-9_-]{10,40}$/)
+  // The moderator's queue holds exactly the one message whose key was handed over, now readable.
+  const queue = (await (await fetch(`${BASE}/admin/api/reports?status=all`, { headers: { authorization: "Bearer t0ken" } })).json()) as { reports: Record<string, unknown>[] }
+  const filed = JSON.stringify(queue.reports.find((x) => x.case_id === caseReceipt || x.caseId === caseReceipt || x.id === caseReceipt))
+  assert.ok(filed.includes("you are awful"), filed)
+  assert.equal(filed.includes("taste"), false)
+  assert.equal(filed.split("you are awful").length, 2, "attached once")
   assert.equal((await A.next("room.ended")).reason, "self_reported")
   assert.equal((await B.next("room.ended")).reason, "reported")
   A.close(); B.close()
@@ -474,6 +530,9 @@ test("reconnect keeps the room; language games need a shared language; passed-on
   assert.equal(w.resumed, true)
   assert.ok(w.invite && !w.invite.fromMe)
   await A.next("partner.back")
+  // The server kept both public keys, so the returning browser is handed its partner's key again.
+  assert.equal(w.partnerKey, A.keys.pub)
+  B2.sh = B.sh
   await chatUntilQualified(A, B2)
   await A.req("room.skip", {})
   const ea = await A.next("room.ended"), eb = await B2.next("room.ended")
@@ -679,7 +738,7 @@ test("a restriction also stops a fresh browser from the same address, but not pe
 test("open chats survive a restart: both people reconnect to the same chat", async () => {
   const a = await new Person("lena").enter(), b = await new Person("milo").enter()
   const { A, B, roomId } = await matchPair(a, b)
-  await A.req("chat.send", { text: "before the restart" })
+  await A.say("before the restart")
   const first = await B.next("chat.message")
   const exited = new Promise((r) => proc.once("exit", r))
   proc.kill("SIGTERM")
@@ -689,11 +748,16 @@ test("open chats survive a restart: both people reconnect to the same chat", asy
   const A2 = new Client(), B2 = new Client()
   await A2.open(`/ws/room/${roomId}`, await a.ticket({ purpose: "room", roomId }))
   await B2.open(`/ws/room/${roomId}`, await b.ticket({ purpose: "room", roomId }))
-  assert.equal((await A2.next("room.welcome")).resumed, true)
-  assert.equal((await B2.next("room.welcome")).resumed, true)
-  assert.equal((await B2.req("chat.send", { text: "after the restart" })).ok, true)
+  const wa2 = await A2.next("room.welcome"), wb2 = await B2.next("room.welcome")
+  assert.equal(wa2.resumed, true)
+  assert.equal(wb2.resumed, true)
+  // The public keys come back with the chat, so the same secret still locks and opens messages.
+  assert.equal(wa2.partnerKey, B.keys.pub)
+  assert.equal(wb2.partnerKey, A.keys.pub)
+  A2.sh = A.sh; B2.sh = B.sh
+  assert.equal((await B2.say("after the restart")).ok, true)
   const second = await A2.next("chat.message")
-  assert.equal(second.text, "after the restart")
+  assert.equal((await A2.read(second))?.text, "after the restart")
   assert.ok(second.seq > first.seq, "message numbering continues")
   await A2.req("room.leave")
   await B2.next("room.ended")

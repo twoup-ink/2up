@@ -5,10 +5,17 @@ import { recordDaily } from "./daily.ts"
 import { addBlock, db } from "./db.ts"
 import { REGISTRY } from "./games/index.ts"
 import { other, type Seat } from "./games/types.ts"
-import { checkMessage, SpamGuard } from "./moderation.ts"
+import { SpamGuard } from "./moderation.ts"
 import { linkQualified, recordVote } from "./returns.ts"
 import { noteQuickExit, recordReport } from "./safety.ts"
-import { caseNumber, hmac, id, rng, sign } from "./util.ts"
+import { caseNumber, hmac, id, openBox, rng, sign } from "./util.ts"
+
+/** A P-256 public key, uncompressed (65 bytes), in base64. */
+const PUBLIC_KEY = /^B[A-Za-z0-9+/]{86}=$/
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
+/** Room for the longest allowed message once locked: a salt, up to 8 bytes a character, and a check tag, in base64.
+    It stays under the socket's 16 KB frame limit. */
+const MAX_BOX = Math.ceil(((16 + config.limits.maxGraphemes * 8 + 16) * 4) / 3) + 4
 
 /** Why a room closed, from the point of view of the person who did not cause it. */
 export type EndReason = "left" | "skipped" | "timeout" | "idle" | "blocked" | "reported" | "revoked"
@@ -74,6 +81,8 @@ export class Room {
   passPicks: [string | null, string | null] = [null, null]
   rated: [boolean, boolean] = [false, false]
   translateOk: [boolean, boolean] = [false, false]
+  /** Each person's public key for this chat. The two browsers use them to agree on a secret the server never learns. */
+  keys: [string | null, string | null] = [null, null]
   /** Play rooms open with a game instead of a question; this marks that it has been dealt. */
   opened = false
   r = rng()
@@ -91,10 +100,10 @@ export class Room {
     this.passedPrompt = opts.passedPrompt ?? null
   }
 
-  /** Everything needed to carry this chat across a restart. No message text: the server never has any. */
+  /** Everything needed to carry this chat across a restart. No messages: they pass through locked and are never kept. */
   dump(): Record<string, unknown> {
-    const { id, seats, everConnected, colors, intent, kind, startedAt, seq, counts, question, passedPrompt, qualified, returnUnlocked, passId, game, series, passPicks, rated, translateOk, opened } = this
-    return { id, seats, everConnected, colors, intent, kind, startedAt, seq, counts, question, passedPrompt, qualified, returnUnlocked, passId, game, series, passPicks, rated, translateOk, opened }
+    const { id, seats, everConnected, colors, intent, kind, startedAt, seq, counts, question, passedPrompt, qualified, returnUnlocked, passId, game, series, passPicks, rated, translateOk, opened, keys } = this
+    return { id, seats, everConnected, colors, intent, kind, startedAt, seq, counts, question, passedPrompt, qualified, returnUnlocked, passId, game, series, passPicks, rated, translateOk, opened, keys }
   }
 
   /** Rebuilds a chat saved by dump(). Both people are away until their browsers reconnect. */
@@ -191,6 +200,7 @@ export class Room {
       sharedInterest: this.sharedInterest(),
       partnerCountry: this.seats[p].cty,
       partnerGender: this.seats[p].gender || null,
+      partnerKey: this.keys[p],
       practice: this.intent === "practice",
       play: this.intent === "play",
       commonLanguage: this.commonLanguage(),
@@ -218,7 +228,9 @@ export class Room {
     const p = (req.payload ?? {}) as Record<string, unknown>
     switch (req.type) {
       case "chat.send":
-        return this.chat(seat, p.text)
+        return this.chat(seat, p.box)
+      case "key.set":
+        return this.setKey(seat, p.key)
       case "chat.typing":
         this.send(other(seat), "chat.typing", { on: Boolean(p.on) })
         return {}
@@ -268,30 +280,35 @@ export class Room {
 
   /* ── chat ────────────────────────────────────────────────────── */
 
-  chat(seat: Seat, raw: unknown) {
-    const r = checkMessage(raw)
-    if (!r.ok) {
-      if (r.reason === "empty") throw new AppError("BAD_REQUEST")
-      if (r.reason === "too_long") throw new AppError("TOO_LONG", { reason: "too_long" })
-      throw new AppError("CONTENT_HELD", { reason: r.reason })
-    }
-    if (!this.spam[seat].check(r.text)) throw new AppError("CONTENT_HELD", { reason: "spam" })
+  /** A browser announces its public key; the partner needs it to lock and open messages. */
+  setKey(seat: Seat, key: unknown) {
+    if (typeof key !== "string" || !PUBLIC_KEY.test(key)) throw new AppError("BAD_REQUEST")
+    this.keys[seat] = key
+    this.send(other(seat), "key.partner", { key })
+    return {}
+  }
+
+  /** Passes one locked message to the partner. The server sees only scrambled bytes: it cannot read or check the words. */
+  chat(seat: Seat, box: unknown) {
+    if (typeof box !== "string" || box.length < 48 || !BASE64.test(box)) throw new AppError("BAD_REQUEST")
+    if (box.length > MAX_BOX) throw new AppError("TOO_LONG", { reason: "too_long" })
+    if (!this.spam[seat].check()) throw new AppError("CONTENT_HELD", { reason: "spam" })
     const at = Date.now()
     const seq = ++this.seq
     const messageId = id(9)
-    const mac = this.seal(seq, seat, r.text)
+    const mac = this.seal(seq, seat, box)
     this.counts[seat]++
     this.lastActivity = at
     this.idleWarned = false
     // The sender already shows its own bubble; only the partner gets the event.
-    this.send(other(seat), "chat.message", { messageId, seq, seat, text: r.text, mac, at })
+    this.send(other(seat), "chat.message", { messageId, seq, seat, box, mac, at })
     this.checkQualified()
-    return { seq, mac, text: r.text, contactNotice: Boolean(r.contact) }
+    return { seq, mac }
   }
 
-  /** A seal lets a report prove a message was really sent here, without the server keeping a transcript. */
-  seal(seq: number, seat: Seat, text: string) {
-    return hmac(`${this.id}|${seq}|${seat}|${text}`)
+  /** A seal lets a report prove a locked message really passed through here, without the server keeping a transcript. */
+  seal(seq: number, seat: Seat, box: string) {
+    return hmac(`${this.id}|${seq}|${seat}|${box}`)
   }
 
   checkQualified() {
@@ -451,11 +468,14 @@ export class Room {
     const picked = Array.isArray(p.evidence) ? p.evidence.slice(0, 5) : []
     const messages: { seq: number; from: "reporter" | "reported"; text: string; at: number }[] = []
     for (const raw of picked) {
-      const m = (raw ?? {}) as { seq?: unknown; seat?: unknown; text?: unknown; mac?: unknown }
-      if (typeof m.seq !== "number" || (m.seat !== 0 && m.seat !== 1) || typeof m.text !== "string" || typeof m.mac !== "string") continue
-      // Only messages that really were sent in this room count as evidence.
-      if (this.seal(m.seq, m.seat, m.text) !== m.mac) continue
-      messages.push({ seq: m.seq, from: m.seat === seat ? "reporter" : "reported", text: m.text, at: Date.now() })
+      const m = (raw ?? {}) as { seq?: unknown; seat?: unknown; box?: unknown; mac?: unknown; key?: unknown }
+      if (typeof m.seq !== "number" || (m.seat !== 0 && m.seat !== 1) || typeof m.box !== "string" || typeof m.mac !== "string" || typeof m.key !== "string") continue
+      // Only messages that really passed through this room count as evidence.
+      if (this.seal(m.seq, m.seat, m.box) !== m.mac) continue
+      // The reporter hands over the key of each message they chose, and of no other. That is the only way the server ever reads one.
+      const text = openBox(m.box, m.key)
+      if (text === null) continue
+      messages.push({ seq: m.seq, from: m.seat === seat ? "reporter" : "reported", text: text.slice(0, 4000), at: Date.now() })
     }
     const note = typeof p.note === "string" ? p.note.slice(0, 1000) : ""
     const caseReceipt = caseNumber()

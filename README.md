@@ -39,6 +39,23 @@ Production: `npm run build` then `npm start` (engine serves `dist/`).
 | `IP_HEADER` | the header your proxy writes the visitor address into (`x-real-ip` by default, `cf-connecting-ip` behind Cloudflare) |
 | `SOCKETS_PER_IP` | open sockets allowed per address (30) |
 
+## How messages stay private
+
+Chat messages are end-to-end encrypted. The server relays them and cannot read them.
+
+- Each browser makes a P-256 key pair for a chat and sends only the public half (`key.set`). Both sides derive the same
+  secret with ECDH; the server only ever sees the two public halves. See `web/src/e2e.ts`.
+- Every message is locked with its own AES-256-GCM key, derived from that secret and a random salt with HKDF. The server
+  receives an opaque box, stamps it with a seal and passes it on: `chat()` in `server/room.ts`. Plain text is refused.
+- Nothing is stored. A room's saved state (`dump()` in `server/room.ts`) holds no messages, and the database has no message table.
+- The rules against links, wallet addresses and spam run in the sender's browser before locking and again in the reader's
+  browser after opening. It is one file used by both sides: `server/filter.ts`.
+- A report unlocks only what its sender ticks: the browser hands over the keys of those messages, each of which opens that
+  one message and no other, and the seal proves the box really passed through the room.
+- Both people see a six-digit safety code made from the two public keys. If it matches on both screens, nobody sits in between.
+
+Text typed into a game (a story line, a clue) is a game move: the server checks it against the game's rules like any other move.
+
 Messages are never written to disk. Admin endpoints live under `/admin/api/*` and refuse
 any request that isn't from 127.0.0.1 without a proxy header, plus the bearer token.
 

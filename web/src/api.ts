@@ -55,6 +55,8 @@ export interface Welcome {
   sharedInterest: string | null
   partnerCountry: string | null
   partnerGender?: "m" | "f" | null
+  /** The partner's public key for end-to-end encryption, once their browser has announced it. */
+  partnerKey?: string | null
   play?: boolean
   practice: boolean
   commonLanguage: boolean
