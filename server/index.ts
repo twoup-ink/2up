@@ -437,7 +437,7 @@ const admin: Record<string, Handler> = {
 
 /** Built client. STATIC_DIR lets a local test harness serve another build against this engine. */
 const DIST = process.env.STATIC_DIR ?? join(process.cwd(), "dist")
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".json": "application/json", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".mp4": "video/mp4" }
+const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".json": "application/json", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8", ".mp4": "video/mp4" }
 function serveStatic(url: URL, res: ServerResponse): boolean {
   if (!existsSync(DIST)) return false
   const decoded = safeDecode(url.pathname)

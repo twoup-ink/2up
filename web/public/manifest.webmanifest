@@ -1,0 +1,14 @@
+{
+  "name": "2UP · Anonymous one-to-one chat",
+  "short_name": "2UP",
+  "description": "One stranger. One private text chat. 18 games for two.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#4a5866",
+  "theme_color": "#4a5866",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
