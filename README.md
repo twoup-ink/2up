@@ -54,7 +54,9 @@ Chat messages are end-to-end encrypted. The server relays them and cannot read t
   one message and no other, and the seal proves the box really passed through the room.
 - Both people see a six-digit safety code made from the two public keys. If it matches on both screens, nobody sits in between.
 
-Text typed into a game (a story line, a clue) is a game move: the server checks it against the game's rules like any other move.
+Words typed into a game (an emoji clue, a word, a statement, a story line) are locked the same way before they are sent: `web/src/gamecrypt.ts` locks and opens them, and `sealed()` in `server/games/types.ts` accepts only locked boxes. In the same-word game the server tells a match from a tag both browsers derive from their shared secret, without seeing the word. Board squares, picks and numbers are moves the server has to check, so they are sent as they are.
+
+The home page runs this lock live: type a message under "What does the server see?" and it shows the bytes that would be sent.
 
 Messages are never written to disk. Admin endpoints live under `/admin/api/*` and refuse
 any request that isn't from 127.0.0.1 without a proxy header, plus the bearer token.

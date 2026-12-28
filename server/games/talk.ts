@@ -1,7 +1,6 @@
 import { CITIES, CITY_CLUES, CITY_FACTS, DESTINATIONS, ITEMS, PACK_ITEMS, SCENES, STORIES } from "../content.ts"
-import { emojiClue } from "../moderation.ts"
 import { pick, shuffle } from "../util.ts"
-import { byHigher, E, freeText, type GameDef, int, obj, other, type Rng, type Seat } from "./types.ts"
+import { byHigher, E, type GameDef, int, obj, other, type Rng, sealed, type Seat } from "./types.ts"
 
 /* G10 Emoji clues: six rounds, giver swaps each round ------------------
  * Giver view   { round, giver, results, offered, sceneChosen, scene, clue, last }
@@ -42,9 +41,10 @@ export const G10: GameDef<G10S> = {
       if (seat !== s.giver) return E.TURN
       if (s.scene === null) return E.BAD
       if (s.clue !== null) return E.LOCKED
-      const c = emojiClue(o.text)
-      if (!c) return "EMOJI_ONLY"
-      s.clue = c.join("")
+      // 1 to 5 emoji, locked: the giver's browser checks they are emoji before locking them
+      const c = sealed(o.text, 1, 160)
+      if (!c) return E.BAD
+      s.clue = c
       return null
     }
     if (o.type === "guess") {
@@ -104,9 +104,9 @@ export const G14: GameDef<G14S> = {
       if (lie === null) return E.BAD
       const out: string[] = []
       for (const x of o.statements) {
-        const t = freeText(x, 3, 80)
-        if ("err" in t) return t.err
-        out.push(t.text)
+        const t = sealed(x, 3, 640)
+        if (!t) return E.BAD
+        out.push(t)
       }
       s.statements = out
       s.lie = lie
@@ -290,9 +290,9 @@ export const G17: GameDef<G17S> = {
   move(s, seat, m) {
     if (s.lines.length >= G17_LINES) return E.OVER
     if (seat !== s.turn) return E.TURN
-    const t = freeText(obj(m).text, 1, 120)
-    if ("err" in t) return t.err
-    s.lines.push({ seat, text: t.text })
+    const t = sealed(obj(m).text, 1, 960)
+    if (!t) return E.BAD
+    s.lines.push({ seat, text: t })
     s.turn = other(seat)
     return null
   },

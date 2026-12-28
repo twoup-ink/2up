@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react"
 
 import type { Game, Seat, Series } from "./api.ts"
+import { useOpened } from "./gamecrypt.ts"
 import { CITY_CLUES, GAMES, icon, ITEMS, MOVE_ERR, errText, t } from "./text.ts"
 import { toast } from "./ui.tsx"
 
@@ -73,7 +74,9 @@ function outcomeText(g: Game): string | null {
   return o.winner === g.seat ? "You won!" : "Your partner won."
 }
 
-export function GameSheet({ game, series, me, move, onEnd, onAgain, onOther, onHide }: { game: Game; series: [number, number] | null; me: Seat; move: Move; onEnd: () => void; onAgain: () => void; onOther: () => void; onHide: () => void }) {
+export function GameSheet({ game: locked, secret, series, me, move, onEnd, onAgain, onOther, onHide }: { game: Game; secret: CryptoKey | null; series: [number, number] | null; me: Seat; move: Move; onEnd: () => void; onAgain: () => void; onOther: () => void; onHide: () => void }) {
+  // words typed in a game arrive locked; they are opened here, in this browser
+  const game = useOpened(locked, secret)
   const Body = BODIES[game.type]
   const mv: Move = async (m) => {
     const r = await move(m)

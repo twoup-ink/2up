@@ -1,6 +1,3 @@
-import { checkMessage } from "../moderation.ts"
-import { graphemes } from "../util.ts"
-
 export type Seat = 0 | 1
 export type Rng = () => number
 
@@ -58,15 +55,14 @@ export const E = {
 } as const
 
 /**
- * Free text inside a game (G13 words, G14 statements, G17 lines).
- * Links and wallet/crypto asks are held with CONTENT_HELD, as in chat; anything else invalid is BAD_MOVE.
+ * Text typed inside a game (G10 clue, G13 words, G14 statements, G17 lines) arrives locked by the
+ * sender's browser, the same way a chat message does: base64( salt(16) | ciphertext | tag(16) ).
+ * The server cannot read it, so it checks only that it is a box and how many bytes the words take;
+ * the wording rules (links, wallets, length in characters) run in both browsers, from server/filter.ts.
  */
-export function freeText(raw: unknown, min: number, max: number): { text: string } | { err: string } {
-  if (typeof raw !== "string") return { err: E.BAD }
-  const r = checkMessage(raw)
-  if (!r.ok) return { err: r.reason === "link" || r.reason === "wallet" ? E.HELD : E.BAD }
-  const text = r.text.replace(/\s+/g, " ")
-  const n = graphemes(text)
-  if (n < min || n > max) return { err: E.BAD }
-  return { text }
+const BOX = /^[A-Za-z0-9+/]+={0,2}$/
+export function sealed(raw: unknown, minBytes: number, maxBytes: number): string | null {
+  if (typeof raw !== "string" || raw.length > 4096 || raw.length % 4 !== 0 || !BOX.test(raw)) return null
+  const bytes = Buffer.from(raw, "base64").length - 32
+  return bytes >= minBytes && bytes <= maxBytes ? raw : null
 }

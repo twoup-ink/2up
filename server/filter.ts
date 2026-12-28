@@ -68,3 +68,27 @@ export class RepeatGuard {
     return true
   }
 }
+
+/* ── text typed inside games ───────────────────────────────────────
+   Like chat, it is locked in the sender's browser, so these checks also run there (before locking)
+   and again in the reader's browser (after opening). The server only sees the locked bytes. */
+
+const EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator})/u
+export function emojiClue(s: unknown): string[] | null {
+  if (typeof s !== "string") return null
+  const parts = [...seg.segment(s.replace(/\s+/g, ""))].map((x) => x.segment)
+  if (parts.length < 1 || parts.length > 5) return null
+  if (!parts.every((p) => EMOJI.test(p))) return null
+  return parts
+}
+
+/** A word, statement or story line typed in a game: chat's rules, on one line, within the game's length. */
+export function gameText(raw: unknown, min: number, max: number): { text: string } | { err: "CONTENT_HELD" | "BAD_MOVE" } {
+  if (typeof raw !== "string") return { err: "BAD_MOVE" }
+  const r = checkMessage(raw)
+  if (!r.ok) return { err: r.reason === "link" || r.reason === "wallet" ? "CONTENT_HELD" : "BAD_MOVE" }
+  const text = r.text.replace(/\s+/g, " ")
+  const n = graphemes(text)
+  if (n < min || n > max) return { err: "BAD_MOVE" }
+  return { text }
+}

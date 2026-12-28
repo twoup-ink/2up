@@ -646,3 +646,33 @@ html.reduce-motion .pop, html.reduce-motion .pop-pick { animation-delay: 0ms !im
   .side-plaque { width: 104px; }
   .side-plaque span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+
+/* ── what the server sees ─────────────────────────────────────────
+   A night band under the tutorial: two paper cards (the two people) and, between them, the dark
+   wire the server sits on. */
+.wire { --screen: #141b44; --glow: #c9d2ff; background: var(--screen); color: var(--glow); border-top: 3px solid var(--ink); }
+.wire-in { max-width: 1180px; margin: 0 auto; padding: clamp(40px, 5vw, 72px) clamp(18px, 4vw, 56px) clamp(36px, 4.5vw, 64px); }
+.wire-title { margin: 0; font-size: clamp(34px, 4.4vw, 68px); line-height: 0.95; color: var(--paper); }
+.wire-lede { margin: 12px 0 0; max-width: 62ch; font: clamp(14px, 1.05vw, 17px)/1.5 var(--sans); color: var(--glow); }
+.wire-row { margin-top: clamp(22px, 2.6vw, 36px); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.25fr) auto minmax(0, 1fr); gap: 14px; align-items: stretch; }
+.wire-side, .wire-screen { display: flex; flex-direction: column; gap: 10px; min-height: 168px; padding: 12px 16px 14px; }
+.wire-side { color: var(--ink); }
+.wire-screen { border: 3px solid var(--glow); background: #0c1130; box-shadow: inset 0 0 0 3px var(--screen); }
+.wire-label { font: 700 11px/1 var(--label); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.wire-screen .wire-label { color: var(--glow); opacity: 0.75; }
+.wire-input { width: 100%; padding: 9px 10px; border: 3px solid var(--ink); background: var(--mist); color: var(--ink); font: 15px/1.3 var(--sans); }
+.wire-input:focus-visible { outline: 3px solid var(--periwinkle); outline-offset: 2px; }
+.wire-bytes { flex: 1; font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--paper); overflow-wrap: anywhere; word-break: break-all; }
+.wire-read { flex: 1; margin: 0; font: 15px/1.4 var(--sans); color: var(--ink); overflow-wrap: anywhere; }
+.wire-note { margin: auto 0 0; font: 12px/1.4 var(--sans); color: var(--ink-soft); }
+.wire-screen .wire-note { color: var(--glow); opacity: 0.8; }
+.wire-screen .wire-empty { margin: 0; font-size: 13px; opacity: 1; }
+.wire-arrow { align-self: center; font: 14px/1 var(--label); color: var(--glow); }
+.wire-foot { margin: clamp(18px, 2vw, 26px) 0 0; max-width: 78ch; font: 13px/1.55 var(--sans); color: var(--glow); }
+.wire-foot b { font: 700 14px/1 var(--label); color: var(--paper); white-space: nowrap; }
+.wire-foot a { color: var(--paper); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 860px) {
+  .wire-row { grid-template-columns: minmax(0, 1fr); }
+  .wire-arrow { justify-self: center; transform: rotate(90deg); }
+  .wire-side, .wire-screen { min-height: 0; }
+}

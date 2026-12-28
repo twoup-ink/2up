@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 
 import { ALL_FLAGS, api, BADGES, browserKey, contacts, lessMotion, liveContacts, passport, prefs } from "./api.ts"
+import { checkMessage } from "../../server/filter.ts"
 import { BRAND } from "./brand.ts"
+import { freshKeys, lock, shared, type Shared, unlock } from "./e2e.ts"
 import { PixelCanvas, Sprite } from "./pixel/PixelCanvas.tsx"
 import { drawHero, drawLower, heroLayout, lowerLayout } from "./pixel/scenes.ts"
 import { P1_PAL, P2_PAL, PLAYER, PLAYER_GIRL, RUNNER, RUNNER_PAL } from "./pixel/sprites.ts"
@@ -673,6 +675,84 @@ function OpenSource({ className }: { className: string }) {
   )
 }
 
+/* ── what the server sees: the chat's own lock, run on this page ────
+   Two key pairs are made in this tab (you, and a stand-in partner) with the same code a chat uses.
+   Whatever is typed is locked with it, shown as the bytes that would travel, and opened again. */
+
+const WIRE_MAX = 80
+
+function Wire() {
+  const [text, setText] = useState("See you on the rooftop at eight")
+  const [sides, setSides] = useState<{ you: Shared; partner: Shared } | null>(null)
+  const [sent, setSent] = useState<{ box: string; read: string | null } | null>(null)
+  const check = checkMessage(text, WIRE_MAX)
+
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      const [a, b] = [await freshKeys(), await freshKeys()]
+      const [you, partner] = [await shared(a, b.pub), await shared(b, a.pub)]
+      if (live) setSides({ you, partner })
+    })().catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!sides || !check.ok) return setSent(null)
+    let live = true
+    void (async () => {
+      const { box } = await lock(sides.you.secret, check.text)
+      const got = await unlock(sides.partner.secret, box)
+      if (live) setSent({ box, read: got?.text ?? null })
+    })()
+    return () => {
+      live = false
+    }
+  }, [sides, check.ok, check.text])
+
+  const held = !check.ok && check.reason !== "empty"
+  return (
+    <section className="wire" aria-labelledby="wire-title">
+      <div className="wire-in">
+        <h2 id="wire-title" className="display wire-title">What does the server see?</h2>
+        <p className="wire-lede">Type a message. This page locks it with the same code a chat uses and shows the exact bytes that would pass through 2UP.</p>
+        <div className="wire-row">
+          <div className="card wire-side">
+            <label className="wire-label" htmlFor="wire-input">You type</label>
+            <input id="wire-input" className="wire-input" value={text} maxLength={WIRE_MAX} autoComplete="off" spellCheck={false} onChange={(e) => setText(e.target.value)} />
+            <p className="wire-note">Locked in your browser before it leaves.</p>
+          </div>
+          <span className="wire-arrow" aria-hidden="true">▶</span>
+          <div className="wire-screen" aria-live="polite">
+            <span className="wire-label">The server gets</span>
+            {sent ? (
+              <>
+                <code className="wire-bytes">{sent.box}</code>
+                <p className="wire-note">{atob(sent.box).length} locked bytes. It passes them on, cannot open them, and keeps nothing.</p>
+              </>
+            ) : (
+              <p className="wire-note wire-empty">{held ? "Nothing. Links and wallet addresses are stopped in your browser and never sent." : sides ? "Nothing yet. Type a message to lock." : "Making two keys…"}</p>
+            )}
+          </div>
+          <span className="wire-arrow" aria-hidden="true">▶</span>
+          <div className="card wire-side">
+            <span className="wire-label">Your partner reads</span>
+            <p className="wire-read">{sent?.read ?? "…"}</p>
+            <p className="wire-note">Opened with a key only the two of you hold.</p>
+          </div>
+        </div>
+        <p className="wire-foot">
+          Here both keys live in this tab so you can watch every side. In a chat the second key is in your partner's browser, and both screens show safety code{" "}
+          <b>{sides ? sides.you.code : "··· ···"}</b>: the same number means nobody sits in between.{" "}
+          <a href={`${BRAND.links.github}/blob/main/web/src/e2e.ts`} target="_blank" rel="noreferrer">Read the code that does this</a>
+        </p>
+      </div>
+    </section>
+  )
+}
+
 export function Landing({ onStart }: LandingProps) {
   return (
     <div className="landing">
@@ -684,6 +764,7 @@ export function Landing({ onStart }: LandingProps) {
       {/* in the open sky left of the right-hand sign: where the code and the project live */}
       <OpenSource className="hero-links side-plaque" />
       <Levels onStart={onStart} />
+      <Wire />
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { EITHER_OR, STATEMENTS } from "../content.ts"
 import { shuffle } from "../util.ts"
-import { E, freeText, type GameDef, int, obj, other, type Seat } from "./types.ts"
+import { E, type GameDef, int, obj, other, sealed, type Seat } from "./types.ts"
 
 /* G07 Hand signs: lock, reveal, first to two, ties replay --------------
  * View { score, mine, theirsLocked, history: [sign0, sign1][] }. Move { sign }. */
@@ -151,12 +151,16 @@ export const G12: GameDef<G12S> = {
 }
 
 /* G13 Same word: both type at once, eight attempts ---------------------
- * View { mine, theirsLocked, attempts, won, trail: [word0, word1][] }. Move { word }.
- * (inferred) Words are compared trimmed and case-insensitively; a word either player already
- * used in an earlier attempt is REPEAT_WORD. Outcome coop "win" (score = attempts) or "lose". */
+ * View { mine, theirsLocked, attempts, won, trail: [word0, word1][] }. Move { word, tag }.
+ * Every word is a locked box. The tag is made by the browsers from their shared secret and the word,
+ * trimmed and lower-cased, so the same word always gives the same tag inside one chat.
+ * A word either player already used in an earlier attempt is REPEAT_WORD.
+ * Outcome coop "win" (score = attempts) or "lose". */
 const MAX_ATTEMPTS = 8
-interface G13S { locked: [string | null, string | null]; trail: [string, string][]; won: boolean }
-const norm = (w: string) => w.trim().normalize("NFKC").toLocaleLowerCase()
+/** A locked word, plus a tag only the two browsers can make: the same word gives the same tag in this chat. */
+interface Word { box: string; tag: string }
+interface G13S { locked: [Word | null, Word | null]; trail: [Word, Word][]; won: boolean }
+const TAG = /^[A-Za-z0-9+/]{22}==$/
 const g13over = (s: G13S) => s.won || s.trail.length >= MAX_ATTEMPTS
 export const G13: GameDef<G13S> = {
   id: "G13",
@@ -165,23 +169,23 @@ export const G13: GameDef<G13S> = {
   init: () => ({ locked: [null, null], trail: [], won: false }),
   move(s, seat, m) {
     if (g13over(s)) return E.OVER
-    const t = freeText(obj(m).word, 1, 30)
-    if ("err" in t) return t.err
-    if (/\s/.test(t.text)) return E.BAD
+    const o = obj(m)
+    const box = sealed(o.word, 1, 240)
+    if (!box || typeof o.tag !== "string" || !TAG.test(o.tag)) return E.BAD
     if (s.locked[seat] !== null) return E.LOCKED
-    const w = norm(t.text)
-    if (s.trail.some(([a, b]) => a === w || b === w)) return "REPEAT_WORD"
-    // Stored normalised so the client's exact `w[0] === w[1]` check agrees with the server's match.
-    s.locked[seat] = w
+    // The words stay locked. Matching and repeats are told from the tags, which the server can compare but not read.
+    const tag = o.tag
+    if (s.trail.some(([a, b]) => a.tag === tag || b.tag === tag)) return "REPEAT_WORD"
+    s.locked[seat] = { box, tag }
     const [a, b] = s.locked
     if (a !== null && b !== null) {
       s.trail.push([a, b])
       s.locked = [null, null]
-      if (a === b) s.won = true
+      if (a.tag === b.tag) s.won = true
     }
     return null
   },
-  view: (s, seat) => ({ mine: s.locked[seat], theirsLocked: s.locked[other(seat)] !== null, attempts: s.trail.length, won: s.won, trail: s.trail }),
+  view: (s, seat) => ({ mine: s.locked[seat]?.box ?? null, theirsLocked: s.locked[other(seat)] !== null, attempts: s.trail.length, won: s.won, trail: s.trail.map(([a, b]) => [a.box, b.box]) }),
   turn: (s) => (g13over(s) ? null : "both"),
   outcome: (s) => (s.won ? { done: true, coop: "win", score: s.trail.length } : s.trail.length >= MAX_ATTEMPTS ? { done: true, coop: "lose" } : { done: false }),
   round: (s) => s.trail.length,

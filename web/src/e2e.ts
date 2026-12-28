@@ -40,6 +40,12 @@ export async function myKeys(roomId: string): Promise<MyKeys> {
   return { pub, priv: pair.privateKey }
 }
 
+/** A key pair that is never saved: the home page's "what the server sees" demo makes two of these. */
+export async function freshKeys(): Promise<MyKeys> {
+  const pair = await crypto.subtle.generateKey(CURVE, false, ["deriveBits"])
+  return { pub: b64(new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey))), priv: pair.privateKey }
+}
+
 export const forgetKeys = (roomId: string) => sessionStorage.removeItem(`app.e2e.${roomId}`)
 
 export interface Shared {
@@ -83,4 +89,11 @@ export async function unlock(secret: CryptoKey, box: string): Promise<{ text: st
   } catch {
     return null
   }
+}
+
+/** A tag for one word in the "same word" game. Both browsers get the same tag for the same word, so the
+    server can tell a match or a repeat by comparing tags; without the shared secret a tag says nothing about the word. */
+export async function wordTag(secret: CryptoKey, word: string): Promise<string> {
+  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: enc.encode("2up same word"), info: enc.encode(word) }, secret, 128)
+  return b64(new Uint8Array(bits))
 }

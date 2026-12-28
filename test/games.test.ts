@@ -8,6 +8,13 @@ const { boxEdges } = await import("../server/games/board.ts")
 const { buildSplitClue, fits, arguable } = await import("../server/games/talk.ts")
 const { CITIES, CITY_CLUES, CITY_FACTS, STORIES, SCENES, ITEMS, PACK_ITEMS } = await import("../server/content.ts")
 const { rng } = await import("../server/util.ts")
+// The browser's own code: words typed in a game are locked there before they reach the server.
+const { myKeys, shared, unlock } = await import("../web/src/e2e.ts")
+const { sealMove } = await import("../web/src/gamecrypt.ts")
+const KA = await myKeys("games-a"), KB = await myKeys("games-b")
+const SECRET = [(await shared(KA, KB.pub)).secret, (await shared(KB, KA.pub)).secret]
+/** Opens a locked text the way the partner's browser would. */
+const open = async (box: string, seat: 0 | 1 = 1) => (await unlock(SECRET[seat], box))?.text
 
 type Seat = 0 | 1
 type V = Record<string, any>
@@ -21,6 +28,15 @@ function play(id: string, first: Seat = 0, seed = 42) {
     mv: (seat: Seat, m: unknown): string | null => def.move(s, seat, m, r),
     ok(seat: Seat, m: unknown) {
       const e = def.move(s, seat, m, r)
+      assert.equal(e, null, `${id} move ${JSON.stringify(m)} by ${seat} failed: ${e}`)
+    },
+    /** A move as the browser sends it: typed words checked and locked first. Returns the error code, from either side. */
+    async smv(seat: Seat, m: unknown): Promise<string | null> {
+      const sealed = await sealMove(id, m, SECRET[seat])
+      return "code" in sealed ? sealed.code : def.move(s, seat, sealed.move, r)
+    },
+    async sok(seat: Seat, m: unknown) {
+      const e = await this.smv(seat, m)
       assert.equal(e, null, `${id} move ${JSON.stringify(m)} by ${seat} failed: ${e}`)
     },
     out: () => def.outcome(s),
@@ -324,7 +340,7 @@ test("G09: lock, NOT_READY, hints, solved counts, fewest guesses wins, hidden se
   assert.equal(g.mv(0, { type: "guess", n: 80 }), "GAME_OVER")
 })
 
-test("G10: 6 rounds, giver-only scene/offered, EMOJI_ONLY, options include scene", () => {
+test("G10: 6 rounds, giver-only scene/offered, EMOJI_ONLY, locked clue, options include scene", async () => {
   const g = play("G10", 1)
   const sceneIds = SCENES.map((x) => x.id as string)
   let score = 0
@@ -339,7 +355,7 @@ test("G10: 6 rounds, giver-only scene/offered, EMOJI_ONLY, options include scene
     assert.ok(gv.offered.length === 3 && gv.offered.every((x: string) => sceneIds.includes(x)))
     assert.equal(g.mv(guesser, { type: "scene", scene: gv.offered[0] }), "NOT_YOUR_TURN")
     assert.equal(g.mv(giver, { type: "scene", scene: "s99" }), "BAD_MOVE")
-    assert.equal(g.mv(giver, { type: "clue", text: "🍕" }), "BAD_MOVE", "clue before scene")
+    assert.equal(await g.smv(giver, { type: "clue", text: "🍕" }), "BAD_MOVE", "clue before scene")
     const scene = gv.offered[1]
     g.ok(giver, { type: "scene", scene })
     assert.equal(g.mv(giver, { type: "scene", scene: gv.offered[0] }), "GAME_LOCKED")
@@ -348,23 +364,27 @@ test("G10: 6 rounds, giver-only scene/offered, EMOJI_ONLY, options include scene
     assert.ok(!has({ ...g.view(guesser), last: null }, `"${scene}"`), "guesser never sees the scene or offered")
     assert.equal(g.view(guesser).scene, undefined)
     assert.equal(g.mv(guesser, { type: "guess", option: scene }), "NOT_YOUR_TURN", "guess before clue")
-    assert.equal(g.mv(giver, { type: "clue", text: "abc" }), "EMOJI_ONLY")
-    assert.equal(g.mv(giver, { type: "clue", text: "🍕🍕🍕🍕🍕🍕" }), "EMOJI_ONLY")
-    assert.equal(g.mv(giver, { type: "clue", text: "" }), "EMOJI_ONLY")
-    g.ok(giver, { type: "clue", text: "🌧️🏠☕" })
-    assert.equal(g.mv(giver, { type: "clue", text: "🌧️" }), "GAME_LOCKED")
+    assert.equal(await g.smv(giver, { type: "clue", text: "abc" }), "EMOJI_ONLY")
+    assert.equal(await g.smv(giver, { type: "clue", text: "🍕🍕🍕🍕🍕🍕" }), "EMOJI_ONLY")
+    assert.equal(await g.smv(giver, { type: "clue", text: "" }), "EMOJI_ONLY")
+    assert.equal(g.mv(giver, { type: "clue", text: "🌧️🏠☕" }), "BAD_MOVE", "the server takes a locked clue only")
+    await g.sok(giver, { type: "clue", text: "🌧️🏠☕" })
+    assert.equal(await g.smv(giver, { type: "clue", text: "🌧️" }), "GAME_LOCKED")
     const opts = g.view(guesser).options
     assert.equal(opts.length, 4)
     assert.equal(new Set(opts).size, 4)
     assert.ok(opts.includes(scene))
-    assert.equal(g.view(guesser).clue, "🌧️🏠☕")
+    assert.equal(await open(g.view(guesser).clue, guesser), "🌧️🏠☕")
+    assert.ok(!has(g.s, "🌧"), "the server holds the clue locked")
     assert.equal(g.view(giver).options, undefined)
     assert.equal(g.mv(giver, { type: "guess", option: scene }), "NOT_YOUR_TURN")
     const pickRight = round % 3 !== 0
     const guess = pickRight ? scene : opts.find((o: string) => o !== scene)
     if (pickRight) score++
     g.ok(guesser, { type: "guess", option: guess })
-    assert.deepEqual(g.view(0).last, { clue: "🌧️🏠☕", guess, scene })
+    const last = g.view(0).last
+    assert.equal(await open(last.clue), "🌧️🏠☕")
+    assert.deepEqual([last.guess, last.scene], [guess, scene])
     assert.equal(g.view(1).results.at(-1), pickRight)
     assert.equal(g.def.round!(g.s), round + 1)
   }
@@ -421,66 +441,73 @@ test("G12: six statements, ratings, {a,b,gap} history, exact matches score", () 
   assert.equal(g.mv(0, { rating: 1 }), "GAME_OVER")
 })
 
-test("G13: words, REPEAT_WORD, CONTENT_HELD, case-insensitive match, eight attempts", () => {
+test("G13: locked words, REPEAT_WORD, CONTENT_HELD, case-insensitive match by tag, eight attempts", async () => {
   const g = play("G13")
   assert.deepEqual(g.keys(0), ["attempts", "mine", "theirsLocked", "trail", "won"])
-  assert.equal(g.mv(0, { word: "visit example.com" }), "CONTENT_HELD")
-  assert.equal(g.mv(0, { word: "example.com" }), "CONTENT_HELD")
-  assert.equal(g.mv(0, { word: "two words" }), "BAD_MOVE")
-  assert.equal(g.mv(0, { word: "" }), "BAD_MOVE")
-  assert.equal(g.mv(0, { word: "a".repeat(31) }), "BAD_MOVE")
-  g.ok(0, { word: "Apple" })
-  assert.equal(g.mv(0, { word: "pear" }), "GAME_LOCKED")
+  assert.equal(await g.smv(0, { word: "visit example.com" }), "CONTENT_HELD")
+  assert.equal(await g.smv(0, { word: "example.com" }), "CONTENT_HELD")
+  assert.equal(await g.smv(0, { word: "two words" }), "BAD_MOVE")
+  assert.equal(await g.smv(0, { word: "" }), "BAD_MOVE")
+  assert.equal(await g.smv(0, { word: "a".repeat(31) }), "BAD_MOVE")
+  assert.equal(g.mv(0, { word: "Apple" }), "BAD_MOVE", "the server takes a locked word only")
+  await g.sok(0, { word: "Apple" })
+  assert.equal(await g.smv(0, { word: "pear" }), "GAME_LOCKED")
   assert.equal(g.view(1).mine, null)
   assert.equal(g.view(1).theirsLocked, true)
-  assert.ok(!has(g.view(1), "apple"))
-  g.ok(1, { word: "banana" })
-  assert.deepEqual(g.view(0).trail, [["apple", "banana"]])
+  assert.equal(await open(g.view(0).mine, 0), "apple")
+  await g.sok(1, { word: "banana" })
+  const first = g.view(0).trail[0]
+  assert.deepEqual([await open(first[0]), await open(first[1], 0)], ["apple", "banana"])
+  assert.ok(!has(g.s, "apple") && !has(g.s, "banana"), "the server holds the words locked")
   assert.equal(g.view(0).attempts, 1)
-  assert.equal(g.mv(0, { word: "BANANA" }), "REPEAT_WORD")
-  assert.equal(g.mv(1, { word: "apple" }), "REPEAT_WORD")
-  g.ok(0, { word: "Fruit" }); g.ok(1, { word: " fruit " })
+  assert.equal(await g.smv(0, { word: "BANANA" }), "REPEAT_WORD")
+  assert.equal(await g.smv(1, { word: "apple" }), "REPEAT_WORD")
+  await g.sok(0, { word: "Fruit" }); await g.sok(1, { word: " fruit " })
   assert.equal(g.view(0).won, true)
   assert.deepEqual(g.out(), { done: true, coop: "win", score: 2 })
-  assert.equal(g.mv(0, { word: "x" }), "GAME_OVER")
+  assert.equal(await g.smv(0, { word: "x" }), "GAME_OVER")
   const l = play("G13")
-  for (let i = 0; i < 8; i++) { l.ok(0, { word: `a${i}` }); l.ok(1, { word: `b${i}` }) }
+  for (let i = 0; i < 8; i++) { await l.sok(0, { word: `a${i}` }); await l.sok(1, { word: `b${i}` }) }
   assert.equal(l.view(0).attempts, 8)
   assert.deepEqual(l.out(), { done: true, coop: "lose" })
 })
 
-test("G14: write/guess, lie hidden until log, scoring, CONTENT_HELD, four rounds", () => {
+test("G14: write/guess, lie hidden until log, scoring, CONTENT_HELD, four rounds", async () => {
   const g = play("G14", 0)
   assert.deepEqual(g.keys(0), ["log", "round", "score", "statements", "writer"])
   const st = ["I have two cats", "I lived in Peru", "I can juggle"]
-  assert.equal(g.mv(1, { type: "write", statements: st, lie: 1 }), "NOT_YOUR_TURN")
+  assert.equal(await g.smv(1, { type: "write", statements: st, lie: 1 }), "NOT_YOUR_TURN")
   assert.equal(g.mv(1, { type: "guess", index: 0 }), "NOT_YOUR_TURN", "guess before statements")
-  assert.equal(g.mv(0, { type: "write", statements: ["ab", st[1], st[2]], lie: 1 }), "BAD_MOVE")
-  assert.equal(g.mv(0, { type: "write", statements: [st[0], "x".repeat(81), st[2]], lie: 1 }), "BAD_MOVE")
-  assert.equal(g.mv(0, { type: "write", statements: st, lie: 3 }), "BAD_MOVE")
-  assert.equal(g.mv(0, { type: "write", statements: [st[0], "see https://x.io now", st[2]], lie: 1 }), "CONTENT_HELD")
-  g.ok(0, { type: "write", statements: st, lie: 1 })
-  assert.equal(g.mv(0, { type: "write", statements: st, lie: 0 }), "GAME_LOCKED")
+  assert.equal(await g.smv(0, { type: "write", statements: ["ab", st[1], st[2]], lie: 1 }), "BAD_MOVE")
+  assert.equal(await g.smv(0, { type: "write", statements: [st[0], "x".repeat(81), st[2]], lie: 1 }), "BAD_MOVE")
+  assert.equal(await g.smv(0, { type: "write", statements: st, lie: 3 }), "BAD_MOVE")
+  assert.equal(await g.smv(0, { type: "write", statements: [st[0], "see https://x.io now", st[2]], lie: 1 }), "CONTENT_HELD")
+  await g.sok(0, { type: "write", statements: st, lie: 1 })
+  assert.equal(await g.smv(0, { type: "write", statements: st, lie: 0 }), "GAME_LOCKED")
   for (const seat of [0, 1] as Seat[]) {
-    assert.deepEqual(g.view(seat).statements, st)
+    assert.deepEqual(await Promise.all(g.view(seat).statements.map((x: string) => open(x, seat))), st)
     assert.ok(!has(g.view(seat), "lie"), "lie index never sent during the round")
   }
   assert.equal(g.mv(0, { type: "guess", index: 1 }), "NOT_YOUR_TURN")
   assert.equal(g.mv(1, { type: "guess", index: 3 }), "BAD_MOVE")
   g.ok(1, { type: "guess", index: 1 })
-  assert.deepEqual(g.view(0).log, [{ writer: 0, statements: st, lie: 1, guess: 1 }])
+  const [entry] = g.view(0).log
+  assert.deepEqual(await Promise.all(entry.statements.map((x: string) => open(x))), st)
+  assert.deepEqual([entry.writer, entry.lie, entry.guess, g.view(0).log.length], [0, 1, 1, 1])
+  assert.ok(!has(g.s, "Peru"), "the server holds the statements locked")
+  assert.equal(g.def.move(play("G14", 0).s, 0, { type: "write", statements: st, lie: 1 }, rng(1)), "BAD_MOVE", "the server takes locked statements only")
   assert.deepEqual(g.view(0).score, [0, 1])
   assert.equal(g.view(0).writer, 1)
   assert.equal(g.view(0).round, 1)
   assert.equal(g.view(0).statements, null)
-  g.ok(1, { type: "write", statements: st, lie: 0 }); g.ok(0, { type: "guess", index: 2 })
+  await g.sok(1, { type: "write", statements: st, lie: 0 }); g.ok(0, { type: "guess", index: 2 })
   assert.deepEqual(g.view(1).score, [0, 2])
-  g.ok(0, { type: "write", statements: st, lie: 2 }); g.ok(1, { type: "guess", index: 0 })
-  g.ok(1, { type: "write", statements: st, lie: 2 }); g.ok(0, { type: "guess", index: 2 })
+  await g.sok(0, { type: "write", statements: st, lie: 2 }); g.ok(1, { type: "guess", index: 0 })
+  await g.sok(1, { type: "write", statements: st, lie: 2 }); g.ok(0, { type: "guess", index: 2 })
   assert.deepEqual(g.view(1).score, [2, 2])
   assert.equal(g.view(1).round, 4)
   assert.deepEqual(g.out(), { done: true, winner: null })
-  assert.equal(g.mv(0, { type: "write", statements: st, lie: 0 }), "GAME_OVER")
+  assert.equal(await g.smv(0, { type: "write", statements: st, lie: 0 }), "GAME_OVER")
 })
 
 test("G15: chooser-only secret, answers, REPEAT_GUESS, 20-answer final guess, two rounds", () => {
@@ -573,26 +600,29 @@ test("G16: select/propose, server sorts items, dest hidden until both packed, wi
   assert.deepEqual(l.out(), { done: true, coop: "lose" })
 })
 
-test("G17: setting and twist ids, twist at three lines, turns, CONTENT_HELD, six lines", () => {
+test("G17: setting and twist ids, twist at three lines, turns, CONTENT_HELD, six lines", async () => {
   const g = play("G17", 1)
   assert.deepEqual(g.keys(0), ["lines", "setting", "turn", "twist"])
   const setting = STORIES.find((s) => s.id === g.view(0).setting)
   assert.ok(setting)
   assert.equal(g.view(0).twist, null)
-  assert.equal(g.mv(0, { text: "Once upon a time" }), "NOT_YOUR_TURN")
-  assert.equal(g.mv(1, { text: "   " }), "BAD_MOVE")
-  assert.equal(g.mv(1, { text: "x".repeat(121) }), "BAD_MOVE")
-  assert.equal(g.mv(1, { text: "go to www.example.com" }), "CONTENT_HELD")
+  assert.equal(await g.smv(0, { text: "Once upon a time" }), "NOT_YOUR_TURN")
+  assert.equal(await g.smv(1, { text: "   " }), "BAD_MOVE")
+  assert.equal(await g.smv(1, { text: "x".repeat(121) }), "BAD_MOVE")
+  assert.equal(await g.smv(1, { text: "go to www.example.com" }), "CONTENT_HELD")
   for (let i = 0; i < 6; i++) {
     const seat = (i % 2 === 0 ? 1 : 0) as Seat
     if (i === 3) assert.ok((setting!.twists as readonly string[]).includes(g.view(0).twist))
     else if (i < 3) assert.equal(g.view(1).twist, null)
-    g.ok(seat, { text: `Line ${i + 1}` })
+    await g.sok(seat, { text: `Line ${i + 1}` })
   }
-  assert.deepEqual(g.view(0).lines[0], { seat: 1, text: "Line 1" })
+  assert.equal(g.view(0).lines[0].seat, 1)
+  assert.equal(await open(g.view(0).lines[0].text, 0), "Line 1")
+  assert.ok(!has(g.s, "Line 1"), "the server holds the lines locked")
+  assert.equal(play("G17", 1).mv(1, { text: "plain words" }), "BAD_MOVE", "the server takes a locked line only")
   assert.equal(g.view(0).lines.length, 6)
   assert.deepEqual(g.out(), { done: true, coop: "done" })
-  assert.equal(g.mv(1, { text: "more" }), "GAME_OVER")
+  assert.equal(await g.smv(1, { text: "more" }), "GAME_OVER")
 })
 
 test("G18: content table covers every city and clue", () => {

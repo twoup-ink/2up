@@ -4,6 +4,7 @@ import { Avatar } from "./pixel/Avatar.tsx"
 import { Sprite } from "./pixel/PixelCanvas.tsx"
 import { P1_PAL, P2_PAL, PLAYER, PLAYER_GIRL, PLAYER_HIDDEN } from "./pixel/sprites.ts"
 import { api, ApiError, browserKey, canTranslateHere, chatLang, type EndInfo, type Ev, flag, type Game, type Invite, matchSound, newVote, prefs, randomKey, recordChat, recordGame, type Series, Sock, translateHere, type Welcome } from "./api.ts"
+import { sealMove, TEXT_GAMES } from "./gamecrypt.ts"
 import { gameInfo, GamePicker, GameSheet, GROUPS, LANGUAGE_GAMES } from "./games.tsx"
 import { countryName, daily, errText, HELD, INTENTS, langName, PRACTICE_LANGS, REGIONS, regionName, REPORT_CATS, t, TOPIC_GROUPS, TOPICS } from "./text.ts"
 import { A, app, go, hasSession, Modal, toast, Turnstile, useStore } from "./ui.tsx"
@@ -813,7 +814,16 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
     if (!g) return { ok: false }
     const s = conn()
     if (!s) return { ok: false, code: "offline" }
-    const r = await s.request("game.move", { gameId: g.gameId, roundId: g.roundId, expectedVersion: g.version, move: m })
+    // words typed in a game are locked here first, like chat messages; the server gets only the locked box
+    let out: unknown = m
+    if (TEXT_GAMES.includes(g.type)) {
+      const sh = await whenSecure()
+      if (!sh) return { ok: false, code: "generic" }
+      const sealed = await sealMove(g.type, m, sh.secret)
+      if ("code" in sealed) return { ok: false, code: sealed.code }
+      out = sealed.move
+    }
+    const r = await s.request("game.move", { gameId: g.gameId, roundId: g.roundId, expectedVersion: g.version, move: out })
     if (r.ok) return { ok: true }
     const snap = r.error.snapshot as Partial<Game> | undefined
     if (snap) setGame((cur) => (cur ? { ...cur, ...snap } : cur))
@@ -904,6 +914,7 @@ function Room({ welcome: w, link, conn, subscribe }: { welcome: Welcome; link: "
 
       {game && sheet && (
         <GameSheet
+          secret={secret.current?.secret ?? null}
           game={game}
           series={series[game.type] ?? null}
           me={me}

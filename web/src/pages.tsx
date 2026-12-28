@@ -705,7 +705,7 @@ export const INFO_PAGES = {
     body: (
       <>
         <ul>
-          <li><b>Messages</b> are end-to-end encrypted. Your browser locks each one with a key only you and your partner hold; the server passes it along without being able to read it, and stores nothing. A report unlocks and keeps only the messages you choose to attach. The safety code shown in the chat is the same on both screens when nobody sits in between.</li>
+          <li><b>Messages</b>, and the words you type inside games, are end-to-end encrypted. Your browser locks each one with a key only you and your partner hold; the server passes it along without being able to read it, and stores nothing. A report unlocks and keeps only the messages you choose to attach. The safety code shown in the chat is the same on both screens when nobody sits in between.</li>
           <li><b>Session</b>: a cookie and a random browser key keep you signed in for up to a day and let blocks and limits work. They aren't linked to your name, email or phone.</li>
           <li><b>Country</b> is shown to your partner only if you say yes.</li>
           <li><b>Meet again</b> uses a secret made in your browser; the server sees only a scrambled version of it.</li>
