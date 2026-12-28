@@ -623,7 +623,7 @@ export const INFO_PAGES = {
             </li>
             <li>
               <b>Match</b>
-              <p>Confirm you're 18 or older. You're matched with one person, usually within seconds.</p>
+              <p>Confirm you're 18 or older. You're matched with one person as soon as someone else is looking.</p>
             </li>
             <li>
               <b>Chat and play</b>
@@ -670,7 +670,7 @@ export const INFO_PAGES = {
         <ul>
           <li>You must be 18 or older.</li>
           <li>Talk about anything you both want. The chat is yours: it is end-to-end encrypted, so nobody at 2UP can read it.</li>
-          <li>No promotion. Ads, links and wallet addresses are blocked automatically.</li>
+          <li>No promotion. Links and wallet addresses are blocked automatically.</li>
           <li>Nothing involving minors, ever.</li>
           <li>No threats or harassment. If someone won't stop, use Next, Block or Report.</li>
         </ul>
@@ -686,7 +686,7 @@ export const INFO_PAGES = {
         <Section h="In every chat">
           <ul>
             <li><b>Next</b> or <b>Leave</b> ends the chat at once. Esc twice moves on.</li>
-            <li><b>Block</b> ends the chat and you're never matched with that person again.</li>
+            <li><b>Block</b> ends the chat, and your two browsers are never matched again.</li>
             <li><b>Report</b> ends the chat, blocks the person and opens a case. You choose up to five of their messages to include. Only those are unlocked for the moderator, and each one is sealed so it can't be faked.</li>
           </ul>
         </Section>
@@ -708,6 +708,8 @@ export const INFO_PAGES = {
           <li><b>Messages</b>, and the words you type inside games, are end-to-end encrypted. Your browser locks each one with a key only you and your partner hold; the server passes it along without being able to read it, and stores nothing. A report unlocks and keeps only the messages you choose to attach. The safety code shown in the chat is the same on both screens when nobody sits in between.</li>
           <li><b>Session</b>: a cookie and a random browser key keep you signed in for up to a day and let blocks and limits work. They aren't linked to your name, email or phone.</li>
           <li><b>Country</b> is shown to your partner only if you say yes.</li>
+          <li><b>Network address</b>: used to limit abuse. The chat keeps only a scrambled form of it, and only while a device is restricted. Web server logs are deleted after 14 days.</li>
+          <li><b>Answers and ratings</b>: your answer to today's question and the rating you give a chat are saved against the random browser key, so each browser counts once.</li>
           <li><b>Meet again</b> uses a secret made in your browser; the server sees only a scrambled version of it.</li>
           <li><b>Passport, contacts and settings</b> stay in this browser. Clear them from their pages at any time.</li>
           <li><b>Contact form</b>: your message and optional email are kept to answer you.</li>

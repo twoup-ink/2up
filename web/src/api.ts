@@ -8,6 +8,7 @@ export interface Boot {
   turnstileSiteKey: string | null
   marketOpen: boolean
   suggestedRegion: string
+  countryKnown?: boolean
   dailyQuestion: string
   passPrompts: string[]
   limits: { maxTopics: number; maxGraphemes: number; quietQueueAtMs: number; communityHours?: number }

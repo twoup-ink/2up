@@ -37,8 +37,8 @@ const LEVELS: Level[] = [
     details: [
       "Press PRESS START at the top of this page, or Chat in the top bar.",
       "Choose Talk, Play or Practice a language. Interests and region are optional: pick up to five interests to meet someone who shares one.",
-      "Tick \"I'm 18 or older\" and choose whether your partner sees your country flag. You're asked once a day.",
-      "Wait a few seconds. A chime plays when someone is found and the chat opens by itself.",
+      "Tick \"I'm 18 or older\". You're asked once a day.",
+      "Stay on the page. A chime plays when someone is found and the chat opens by itself.",
     ],
   },
   {

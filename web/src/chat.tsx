@@ -216,7 +216,9 @@ function Gate({ onDone }: { onDone: () => void }) {
   const boot = useStore(app).boot!
   const p = useStore(prefs)
   const [declared, setDeclared] = useState(false)
-  const [share, setShare] = useState<boolean | null>(p.shareCountryAsked ? p.shareCountry : null)
+  // The country question is asked only when there is a country to show.
+  const askCountry = Boolean(boot.countryKnown)
+  const [share, setShare] = useState<boolean | null>(!askCountry ? false : p.shareCountryAsked ? p.shareCountry : null)
   const [human, setHuman] = useState<string | null>(null)
   const [resetKey, setResetKey] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -230,7 +232,7 @@ function Gate({ onDone }: { onDone: () => void }) {
     if (missing) return setErr(missing)
     setBusy(true)
     setErr(null)
-    prefs.set({ shareCountry: Boolean(share), shareCountryAsked: true })
+    if (askCountry) prefs.set({ shareCountry: Boolean(share), shareCountryAsked: true })
     try {
       const r = await api<{ exp: number }>("/v1/session", {
         declared: needAge ? declared : undefined,
@@ -267,14 +269,14 @@ function Gate({ onDone }: { onDone: () => void }) {
           </label>
         </div>
       )}
-      <div className="card">
+      {askCountry && <div className="card">
         <h3>Show your country to your partner?</h3>
         <p className="muted small">Your partner sees a flag only if you say yes. It also lets you collect flags in your Passport.</p>
         <div className="row">
           <button className={`btn ${share === true ? "primary" : ""}`} aria-pressed={share === true} onClick={() => setShare(true)}>Yes, show my flag</button>
           <button className={`btn ${share === false ? "primary" : ""}`} aria-pressed={share === false} onClick={() => setShare(false)}>No, keep it hidden</button>
         </div>
-      </div>
+      </div>}
       {needHuman && (
         <div className="card">
           <h3>Human check</h3>

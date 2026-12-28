@@ -127,6 +127,8 @@ const routes: Record<string, Handler> = {
       turnstileSiteKey: config.turnstileSiteKey || null,
       marketOpen: !cty || !config.closedMarkets.includes(cty),
       suggestedRegion: (cty && REGION_OF[cty]) || "global",
+      // Whether there is a country to show at all. Without one the browser does not ask about showing it.
+      countryKnown: Boolean(cty),
       dailyQuestion: dailyQuestionId(),
       passPrompts: passPromptsFor(session?.did ?? "anon"),
       limits: { maxTopics: config.limits.maxTopics, maxGraphemes: config.limits.maxGraphemes, quietQueueAtMs: config.limits.quietQueueAtMs, communityHours: config.limits.communityHours },
