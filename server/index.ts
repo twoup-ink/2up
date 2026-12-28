@@ -131,7 +131,7 @@ const routes: Record<string, Handler> = {
       countryKnown: Boolean(cty),
       dailyQuestion: dailyQuestionId(),
       passPrompts: passPromptsFor(session?.did ?? "anon"),
-      limits: { maxTopics: config.limits.maxTopics, maxGraphemes: config.limits.maxGraphemes, quietQueueAtMs: config.limits.quietQueueAtMs, communityHours: config.limits.communityHours },
+      limits: { maxTopics: config.limits.maxTopics, maxGraphemes: config.limits.maxGraphemes, quietQueueAtMs: config.limits.quietQueueAtMs, genderWindowMs: config.limits.genderWindowMs, communityHours: config.limits.communityHours },
       features: { returns: features.returns, passItOn: features.passItOn, games: features.games },
       token: { address: tok.address, communityOrigin: `${config.publicOrigin}/community` },
     }

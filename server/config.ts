@@ -39,6 +39,8 @@ export const config = {
   limits: {
     maxGraphemes: 1000,
     quietQueueAtMs: 20_000,
+    /** "Men only" / "Women only" holds this long. After that the person is paired with anyone, so nobody waits forever in a quiet hour. */
+    genderWindowMs: 20_000,
     maxTopics: 5,
     contactsMax: 20,
     /** Busiest local hour, shown in the quiet-queue hint as "Busiest around {h}". */
@@ -89,6 +91,7 @@ export const config = {
 if (env.FAST_TIMERS === "1" && (env.APP_ENV ?? "development") !== "production") {
   config.timing.returnUnlockMs = 0
   config.timing.topicWindowMs = 500
+  config.limits.genderWindowMs = 5_000
 }
 
 export type Region = (typeof config.regions)[number]

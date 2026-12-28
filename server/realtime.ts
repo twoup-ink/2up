@@ -128,15 +128,19 @@ function regionsMeet(a: Region, b: Region) {
 }
 
 const accepts = (a: Entry, b: Entry) => !a.info.seeks || a.info.seeks === "any" || a.info.seeks === b.info.gender
+/** A gender choice comes first, but only for so long: after the window the person takes anyone rather than wait forever. */
+const open = (a: Entry, b: Entry, t: number) => accepts(a, b) || t - a.arrival >= config.limits.genderWindowMs
 
 function compatible(x: Entry, y: Entry, t: number): number {
   if (x.conn.did === y.conn.did) return -1
   if (isBlocked(x.conn.did, y.conn.did)) return -1
-  // Each person must be someone the other asked to chat with.
-  if (!accepts(x, y) || !accepts(y, x)) return -1
+  // Each person must be someone the other asked to chat with, until that person has waited out their own window.
+  if (!open(x, y, t) || !open(y, x, t)) return -1
+  // Someone who fits what was asked for always beats someone who only fits because the window ran out.
+  const asked = accepts(x, y) && accepts(y, x) ? 20 : 0
   if (x.intent === "practice" || y.intent === "practice") {
     if (x.intent !== y.intent) return -1
-    return x.info.wants === y.info.speaks && y.info.wants === x.info.speaks ? 10 : -1
+    return x.info.wants === y.info.speaks && y.info.wants === x.info.speaks ? 10 + asked : -1
   }
   if (!regionsMeet(x.region, y.region)) return -1
   const shared = x.info.topics.filter((tp) => y.info.topics.includes(tp)).length
@@ -147,12 +151,12 @@ function compatible(x: Entry, y: Entry, t: number): number {
   // Players look for another player first, and for one who picked the same game before that.
   if (x.intent === "play" && y.intent === "play") {
     const games = (x.info.games ?? []).filter((g) => (y.info.games ?? []).includes(g)).length
-    return 6 + games * 3 + lang * 2
+    return 6 + games * 3 + lang * 2 + asked
   }
   if (!wide && (x.intent === "play" || y.intent === "play")) return -1
   const wantsTopic = x.info.topics.length > 0 || y.info.topics.length > 0
   if (!wide && wantsTopic && shared === 0) return -1
-  return shared * 3 + lang * 2 + sameIntent
+  return shared * 3 + lang * 2 + sameIntent + asked
 }
 
 export function sweep(t = Date.now()) {

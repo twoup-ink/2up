@@ -778,6 +778,20 @@ test("gender: people are paired only when each is someone the other asked for", 
   await quiet(cm1)
   cw1.close(); cw2.close(); cm1.close()
 
+  // Two men who both asked for women: not paired at first, paired once both have waited out the window.
+  const m2 = await new Person("otis").enter(), m3 = await new Person("paul").enter()
+  const cm2 = await search(m2, { gender: "m", seeks: "f" }), cm3 = await search(m3, { gender: "m", seeks: "f" })
+  await quiet(cm2)
+  assert.equal((await cm2.next("reserved", 8000)).reservationId, (await cm3.next("reserved", 8000)).reservationId, "after the window they take each other")
+  cm2.close(); cm3.close()
+  // A man past his window still gets a woman who fits over a man who only fits because of the window.
+  const m4 = await new Person("rami").enter(), m5 = await new Person("sven").enter(), w3 = await new Person("tova").enter()
+  const cm4 = await search(m4, { gender: "m", seeks: "f" })
+  await new Promise((r) => setTimeout(r, 5200))
+  const cm5 = await search(m5, { gender: "m", seeks: "any" }), cw3 = await search(w3, { gender: "f", seeks: "any" })
+  assert.equal((await cm4.next("reserved")).reservationId, (await cw3.next("reserved")).reservationId, "the woman is picked first")
+  cm4.close(); cw3.close(); cm5.close()
+
   // Someone who did not say what they are cannot narrow the search: the filter is ignored, so they meet anyone open to anyone.
   const x = await new Person("quin").enter(), y = await new Person("remy").enter()
   const cx = await search(x, { seeks: "f" }), cy = await search(y, { gender: "m" })

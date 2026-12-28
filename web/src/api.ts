@@ -11,7 +11,7 @@ export interface Boot {
   countryKnown?: boolean
   dailyQuestion: string
   passPrompts: string[]
-  limits: { maxTopics: number; maxGraphemes: number; quietQueueAtMs: number; communityHours?: number }
+  limits: { maxTopics: number; maxGraphemes: number; quietQueueAtMs: number; genderWindowMs?: number; communityHours?: number }
   features: { returns: boolean; passItOn: boolean; games: boolean }
   token: { address: string | null; communityOrigin: string }
 }

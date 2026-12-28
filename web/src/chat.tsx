@@ -72,7 +72,7 @@ export function StartSheet({ modal }: { modal?: boolean }) {
         ))}
       </div>
       <p className="muted small">
-        {gender ? "You're paired only with people who also chose to chat with you." : "Say what you are to choose men or women. Your partner sees what you picked."}
+        {gender && seeks !== "any" ? `${seeks === "m" ? "Men" : "Women"} come first. If none is searching within ${Math.round((boot.limits.genderWindowMs ?? 20000) / 1000)} seconds, you're matched with anyone.` : gender ? "You're paired only with people who also chose to chat with you." : "Say what you are to choose men or women. Your partner sees what you picked."}
       </p>
 
       {p.intent === "practice" ? (
@@ -381,10 +381,14 @@ function Search({ onMatched, onRoom, onExpired }: { onMatched: (roomId: string, 
   }, [])
 
   const quiet = secs * 1000 >= boot.limits.quietQueueAtMs && !keep && state !== "error"
+  // "Men only" / "Women only" holds for a while, then the engine pairs with anyone; the screen says so.
+  const only = Boolean(p.gender && p.seeks && p.seeks !== "any")
+  const anyone = only && secs * 1000 >= (boot.limits.genderWindowMs ?? Infinity)
+  const sought = p.seeks === "m" ? "men" : "women"
   const first = p.intent === "talk" ? p.topics[0] : null
   const picked = p.intent === "play" ? (p.games ?? []) : []
   const title =
-    state === "error" ? "Search stopped" : state === "connecting" ? "Connecting…" : state === "reserved" ? "Found someone…" : p.intent === "play" ? (secs < 8 ? "Looking for another player…" : "Looking for anyone up for a game…") : first && secs < 8 ? `Looking for someone into ${t(first)}…` : first ? "Widening the search…" : "Looking for someone…"
+    state === "error" ? "Search stopped" : state === "connecting" ? "Connecting…" : state === "reserved" ? "Found someone…" : anyone ? `No ${sought} searching right now. Looking for anyone…` : p.intent === "play" ? (secs < 8 ? "Looking for another player…" : "Looking for anyone up for a game…") : first && secs < 8 ? `Looking for someone into ${t(first)}…` : first ? "Widening the search…" : "Looking for someone…"
   const q = daily(boot.dailyQuestion)
   return (
     <section className="page center search">
@@ -396,7 +400,7 @@ function Search({ onMatched, onRoom, onExpired }: { onMatched: (roomId: string, 
       <div className="chips center-chips">
         <span className="chip static">{regionName(p.region)}</span>
         <span className="chip static">{INTENTS.find((x) => x[0] === p.intent)?.[1]}</span>
-        {p.gender && p.seeks && p.seeks !== "any" && <span className="chip static">{p.seeks === "m" ? "Men only" : "Women only"}</span>}
+        {only && <span className="chip static">{anyone ? "Anyone" : p.seeks === "m" ? "Men only" : "Women only"}</span>}
         {p.intent === "practice" && p.speaks && p.wants && <span className="chip static">{langName(p.speaks)} ⇄ {langName(p.wants)}</span>}
         {picked.length > 0 && <span className="chip static">{picked.map((g) => gameInfo(g).en).join(", ")}</span>}
         {p.intent === "talk" && p.topics.length > 0 && <span className="chip static">{p.topics.slice(0, 2).map(t).join(", ")}{p.topics.length > 2 ? ` +${p.topics.length - 2}` : ""}</span>}
@@ -408,7 +412,7 @@ function Search({ onMatched, onRoom, onExpired }: { onMatched: (roomId: string, 
           {boot.limits.communityHours !== undefined && <p className="muted small">Busiest around {boot.limits.communityHours}:00 local time.</p>}
           <div className="row center-row">
             {p.region !== "global" && <button className="btn small primary" onClick={() => { prefs.set({ region: "global", regionChosen: true }); started.current = Date.now() }}>Search anywhere</button>}
-            {p.gender && p.seeks && p.seeks !== "any" && <button className="btn small primary" onClick={() => { prefs.set({ seeks: "any" }); started.current = Date.now() }}>Chat with anyone</button>}
+            {only && !anyone && <button className="btn small primary" onClick={() => { prefs.set({ seeks: "any" }); started.current = Date.now() }}>Chat with anyone</button>}
             {p.intent !== "talk" && <button className="btn small" onClick={() => prefs.set({ intent: "talk" })}>Just talk</button>}
             <button className="btn small ghost" onClick={() => setKeep(true)}>Keep waiting</button>
           </div>
