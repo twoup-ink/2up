@@ -3,7 +3,7 @@
 Anonymous one-to-one text chat with 18 games for two. No account, no profile, no phone number.
 Messages are relayed between the two people and never written to disk.
 
-Live at https://2up.chat
+Live at https://2upchat.xyz
 
 ## Run your own
 

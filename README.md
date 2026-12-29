@@ -1,6 +1,6 @@
 # 2UP
 
-Live at https://2up.chat
+Live at https://2upchat.xyz
 
 Anonymous one-to-one text chat with 18 games for two, meet-again passes, local Passport,
 reports with case numbers, and a community page for the token (on-chain launch check,

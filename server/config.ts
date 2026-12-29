@@ -26,11 +26,11 @@ export const config = {
   closedMarkets: (env.CLOSED_MARKETS ?? "").split(",").map((s) => s.trim().toUpperCase()).filter(Boolean),
   ageMode: "declaration" as const,
   translateUrl: env.TRANSLATE_URL ?? "",
-  /** The chain the token lives on. Ink mainnet unless the environment says otherwise. */
-  chainName: env.CHAIN_NAME ?? "Ink",
-  rpcUrl: env.RPC_URL ?? "https://rpc-gel.inkonchain.com",
-  chainId: num("CHAIN_ID", 57073),
-  explorer: env.EXPLORER ?? "https://explorer.inkonchain.com",
+  /** The chain the token lives on. Robinhood Chain mainnet unless the environment says otherwise. */
+  chainName: env.CHAIN_NAME ?? "Robinhood Chain",
+  rpcUrl: env.RPC_URL ?? "https://rpc.mainnet.chain.robinhood.com",
+  chainId: num("CHAIN_ID", 4663),
+  explorer: env.EXPLORER ?? "https://robinhoodchain.blockscout.com",
   /** The launchpad the token is created through. Leave the factory empty until one is chosen: the launch check then skips that step. */
   launchpadName: env.LAUNCHPAD_NAME ?? "",
   launchpadFactory: /^0x[0-9a-fA-F]{40}$/.test(env.LAUNCHPAD_FACTORY ?? "") ? env.LAUNCHPAD_FACTORY!.toLowerCase() : "",

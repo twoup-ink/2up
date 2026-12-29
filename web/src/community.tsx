@@ -83,7 +83,7 @@ export function CommunityPage() {
         if ((e as { code?: number }).code === 4902)
           await eth.request({
             method: "wallet_addEthereumChain",
-            params: [{ chainId: hex, chainName: tok?.chainName ?? "Ink", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: [tok?.rpcUrl ?? "https://rpc-gel.inkonchain.com"], blockExplorerUrls: [tok?.explorer ?? "https://explorer.inkonchain.com"] }],
+            params: [{ chainId: hex, chainName: tok?.chainName ?? "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 }, rpcUrls: [tok?.rpcUrl ?? "https://rpc.mainnet.chain.robinhood.com"], blockExplorerUrls: [tok?.explorer ?? "https://robinhoodchain.blockscout.com"] }],
           })
         else throw e
       }

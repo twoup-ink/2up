@@ -6,4 +6,4 @@ Disallow: /settings
 Disallow: /contacts
 Disallow: /passport
 
-Sitemap: https://2up.chat/sitemap.xml
+Sitemap: https://2upchat.xyz/sitemap.xml
